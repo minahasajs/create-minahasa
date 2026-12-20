@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 
 import { cancel, confirm, intro, isCancel, outro, select, text } from '@clack/prompts';
-import { spawn } from 'node:child_process';
 import { cp, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { NpmInterruptedError, runNpm } from './npm.js';
 
 const templates = [
   { value: 'minimal', label: 'TypeScript' },
@@ -22,26 +22,6 @@ function validateName(name: string | undefined) {
     return 'Enter a project name using lowercase letters, numbers, hyphens, or underscores.';
   }
   return undefined;
-}
-
-function runNpm(args: string[], cwd: string): Promise<void> {
-  const options = { cwd, stdio: 'inherit' } as const;
-  const child =
-    process.platform === 'win32'
-      ? spawn('cmd.exe', ['/d', '/c', 'npm', ...args], options)
-      : spawn('npm', args, options);
-
-  return new Promise((resolve, reject) => {
-    child.once('error', reject);
-    child.once('close', (code, signal) => {
-      if (code === 0) {
-        resolve();
-        return;
-      }
-      const reason = signal ?? 'exit code ' + code;
-      reject(new Error(`npm ${args.join(' ')} failed (${reason}).`));
-    });
-  });
 }
 
 async function main() {
@@ -125,5 +105,5 @@ async function main() {
 
 main().catch((error: unknown) => {
   cancel(error instanceof Error ? error.message : String(error));
-  process.exitCode = 1;
+  process.exitCode = error instanceof NpmInterruptedError ? 130 : 1;
 });
