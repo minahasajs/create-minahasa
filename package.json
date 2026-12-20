@@ -19,9 +19,13 @@
   },
   "files": [
     "dist",
-    "README.md",
+    "templates",
+    "!templates/**/node_modules",
+    "!templates/**/.minahasa",
     "CHANGELOG.md",
-    "LICENSE"
+    "LICENSE",
+    "package.json",
+    "README.md"
   ],
   "engines": {
     "node": ">=24.15.0"
@@ -37,22 +41,17 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/minahasajs/cli.git"
+    "url": "git+https://github.com/minahasajs/create-minahasa.git"
   },
   "bugs": {
-    "url": "https://github.com/minahasajs/cli/issues"
+    "url": "https://github.com/minahasajs/create-minahasa/issues"
   },
-  "homepage": "https://github.com/minahasajs/cli#readme",
+  "homepage": "https://github.com/minahasajs/create-minahasa#readme",
   "dependencies": {
-    "@clack/prompts": "^1.9.0",
-    "commander": "^15.1.0",
-    "esbuild": "^0.28.2",
-    "nanospinner": "^1.2.2"
+    "@clack/prompts": "^1.9.0"
   },
   "devDependencies": {
-    "@commander-js/extra-typings": "^15.1.0",
     "@types/node": "^26.6.12",
-    "minahasa": "file:../minahasa/minahasa-0.0.12.tgz",
     "prettier": "^3.10.2",
     "typescript": "^7.0.2"
   }

@@ -7,11 +7,5 @@ coverage/
 .env
 .env.*
 !.env.example
+!/templates/*/.env
 *.log
-example/openapi/
-docs/.vitepress/dist/
-docs/.vitepress/cache/
-example/advanced/openapi
-example/minimal/openapi
-example/minimal-commonjs/openapi
-example/minimal-esmjs/openapi

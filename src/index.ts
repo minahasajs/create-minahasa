@@ -1,57 +1,129 @@
 #!/usr/bin/env node
 
-// Run `npm start` to start the demo
-import { intro, outro, confirm, select, spinner, isCancel, cancel, text } from '@clack/prompts';
-import { setTimeout as sleep } from 'node:timers/promises';
-import color from 'picocolors';
+import { cancel, confirm, intro, isCancel, outro, select, text } from '@clack/prompts';
+import { spawn } from 'node:child_process';
+import { cp, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const templates = [
+  { value: 'minimal', label: 'TypeScript' },
+  { value: 'minimal-commonjs', label: 'JavaScript (CommonJS)' },
+  { value: 'minimal-esmjs', label: 'JavaScript (ESM)' },
+];
+
+function validateName(name: string | undefined) {
+  if (
+    !name ||
+    name.length > 214 ||
+    !/^[a-z0-9][a-z0-9_-]*$/.test(name) ||
+    /^(?:node_modules|favicon|con|prn|aux|nul|com[0-9]|lpt[0-9])$/.test(name)
+  ) {
+    return 'Enter a project name using lowercase letters, numbers, hyphens, or underscores.';
+  }
+  return undefined;
+}
+
+function runNpm(args: string[], cwd: string): Promise<void> {
+  const options = { cwd, stdio: 'inherit' } as const;
+  const child =
+    process.platform === 'win32'
+      ? spawn('cmd.exe', ['/d', '/c', 'npm', ...args], options)
+      : spawn('npm', args, options);
+
+  return new Promise((resolve, reject) => {
+    child.once('error', reject);
+    child.once('close', (code, signal) => {
+      if (code === 0) {
+        resolve();
+        return;
+      }
+      const reason = signal ?? 'exit code ' + code;
+      reject(new Error(`npm ${args.join(' ')} failed (${reason}).`));
+    });
+  });
+}
 
 async function main() {
-  console.log();
-  intro(color.inverse(' create-my-app '));
+  intro('Create a Minahasa project');
 
   const name = await text({
-    message: 'What is your name?',
-    placeholder: 'Anonymous',
+    message: 'Project name',
+    placeholder: 'my-minahasa-app',
+    validate: validateName,
   });
 
   if (isCancel(name)) {
-    cancel('Operation cancelled');
-    return process.exit(0);
+    cancel('Project creation cancelled.');
+    return;
   }
 
-  const shouldContinue = await confirm({
-    message: 'Do you want to continue?',
+  const template = await select({
+    message: 'Choose a template',
+    options: templates,
   });
 
-  if (isCancel(shouldContinue)) {
-    cancel('Operation cancelled');
-    return process.exit(0);
+  if (isCancel(template)) {
+    cancel('Project creation cancelled.');
+    return;
   }
 
-  const projectType = await select({
-    message: 'Pick a project type.',
-    options: [
-      { value: 'ts', label: 'TypeScript' },
-      { value: 'js', label: 'JavaScript' },
-      { value: 'coffee', label: 'CoffeeScript', hint: 'oh no' },
-    ],
+  const installAndRun = await confirm({
+    message: 'Install dependencies and start the development server?',
+    initialValue: true,
   });
 
-  if (isCancel(projectType)) {
-    cancel('Operation cancelled');
-    return process.exit(0);
+  if (isCancel(installAndRun)) {
+    cancel('Project creation cancelled.');
+    return;
   }
 
-  const s = spinner();
-  s.start('Installing via npm');
+  const source = fileURLToPath(new URL('../templates/' + template, import.meta.url));
+  const manifest = JSON.parse(await readFile(join(source, 'package.json'), 'utf8'));
+  const environment = await readFile(join(source, '.env'), 'utf8');
+  const entries = await readdir(source);
+  const target = resolve(name);
 
-  await sleep(3000);
+  try {
+    await mkdir(target);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+      throw new Error('"' + name + '" already exists. Choose a different project name.');
+    }
+    throw error;
+  }
 
-  s.stop('Installed via npm');
+  for (const entry of entries) {
+    if (entry === 'package.json' || entry === '.env') continue;
+    await cp(join(source, entry), join(target, entry), {
+      recursive: true,
+      force: false,
+      errorOnExist: true,
+    });
+  }
 
-  outro("You're all set!");
+  await writeFile(
+    join(target, 'package.json'),
+    JSON.stringify({ ...manifest, name }, null, 2) + '\n',
+    { flag: 'wx' },
+  );
+  await writeFile(
+    join(target, '.env'),
+    environment.replace(/^APP_NAME[ \t]*=[^\r\n]*/m, 'APP_NAME=' + name),
+    { flag: 'wx' },
+  );
 
-  await sleep(1000);
+  if (installAndRun) {
+    outro('Project created. Installing dependencies and starting the development server...');
+    await runNpm(['install'], target);
+    await runNpm(['run', 'dev'], target);
+    return;
+  }
+
+  outro(['Next steps', '  cd ' + name, '  npm install', '  npm run dev'].join('\n'));
 }
 
-main().catch(console.error);
+main().catch((error: unknown) => {
+  cancel(error instanceof Error ? error.message : String(error));
+  process.exitCode = 1;
+});
