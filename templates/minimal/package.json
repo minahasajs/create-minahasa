@@ -13,7 +13,7 @@
   "author": "Bintan <hello@bintvn.com> (https://bintvn.com/)",
   "type": "module",
   "dependencies": {
-    "@minahasa.js/cli": "0.0.0",
+    "@minahasa.js/cli": "0.0.1",
     "minahasa": "0.0.14"
   },
   "devDependencies": {
