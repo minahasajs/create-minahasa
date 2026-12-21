@@ -4,7 +4,7 @@ import { basename, isAbsolute, join } from 'node:path';
 const windows = process.platform === 'win32';
 const systemDirectory = join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32');
 // Leave part of the five-second lookup budget for process-tree shutdown.
-const captureTimeout = 4_700;
+export const captureTimeout = 4_700;
 
 export class NpmInterruptedError extends Error {
   constructor() {
@@ -28,7 +28,7 @@ function npmCommand(args: string[]): [string, string[]] {
   if (!windows) return ['npm', args];
 
   // The fallback batch file only receives fixed tokens and validated package specs.
-  if (args.some((arg) => !/^[\w@/.+=-]+$/.test(arg))) {
+  if (args.some((arg) => arg !== '@minahasa.js:registry' && !/^[\w@/.+=-]+$/.test(arg))) {
     throw new Error('Invalid argument for npm.cmd.');
   }
   return [join(systemDirectory, 'cmd.exe'), ['/d', '/c', 'npm.cmd', ...args]];
@@ -40,8 +40,10 @@ function run(
   env: NodeJS.ProcessEnv,
   label: string,
   capture: boolean,
+  deadline = performance.now() + captureTimeout,
 ): Promise<string> {
   return new Promise((resolve, reject) => {
+    if (capture && performance.now() >= deadline) throw new Error(`${label} timed out.`);
     const child = spawn(file, args, {
       cwd,
       env: windows ? { ...env, NoDefaultCurrentDirectoryInExePath: '1' } : env,
@@ -89,7 +91,7 @@ function run(
 
     process.on('SIGINT', interrupt);
     const timeout = capture
-      ? setTimeout(() => stop(new Error(`${label} timed out.`)), captureTimeout)
+      ? setTimeout(() => stop(new Error(`${label} timed out.`)), deadline - performance.now())
       : undefined;
     child.stdout?.setEncoding('utf8').on('data', (chunk: string) => {
       if (failure) return;
@@ -114,8 +116,13 @@ function run(
   });
 }
 
-export function captureNpm(args: string[], cwd: string, env = process.env): Promise<string> {
-  return run(npmCommand(args), cwd, env, `npm ${args[0]}`, true);
+export function captureNpm(
+  args: string[],
+  cwd: string,
+  env = process.env,
+  deadline?: number,
+): Promise<string> {
+  return run(npmCommand(args), cwd, env, `npm ${args[0]}`, true, deadline);
 }
 
 export async function runNpm(args: string[], cwd: string, env = process.env): Promise<void> {

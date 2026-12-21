@@ -6,6 +6,7 @@ import semver from 'semver';
 import {
   captureCliVersion,
   captureNpm,
+  captureTimeout,
   NpmInterruptedError,
   runNpm,
   withNpmConfig,
@@ -241,7 +242,47 @@ async function inspect(
   }
 }
 
+async function globalRegistry(cwd: string, deadline?: number) {
+  const raw = await captureNpm(
+    ['config', 'get', 'registry', '@minahasa.js:registry', 'offline', '--global', '--logs-max=0'],
+    cwd,
+    process.env,
+    deadline,
+  );
+  const values = new Map<string, string>();
+  for (const line of raw.trim().split(/\r?\n/)) {
+    const separator = line.indexOf('=');
+    const key = line.slice(0, separator);
+    if (separator < 1 || values.has(key)) throw new Error('Invalid npm registry configuration.');
+    values.set(key, line.slice(separator + 1));
+  }
+  const registry = values.get('registry');
+  const scoped = values.get('@minahasa.js:registry');
+  if (!registry || !scoped || values.get('offline') !== 'false') {
+    throw new Error('Global npm registry is unavailable.');
+  }
+  const effective = scoped === 'undefined' ? registry : scoped;
+  for (const value of [registry, effective]) {
+    const url = new URL(value);
+    if (
+      !['https:', 'http:'].includes(url.protocol) ||
+      url.username ||
+      url.password ||
+      url.search ||
+      url.hash
+    ) {
+      throw new Error('Invalid npm registry URL.');
+    }
+  }
+  // Pin both the CLI scope and the default for dependencies. npm still owns authentication.
+  return { npm_config_registry: registry, 'npm_config_@minahasa.js:registry': effective };
+}
+
+type Registry = Awaited<ReturnType<typeof globalRegistry>>;
+
 async function latest(cwd: string) {
+  const deadline = performance.now() + captureTimeout;
+  const registry = await globalRegistry(cwd, deadline);
   // A fresh cache prevents npm from serving stale latest metadata during a registry failure.
   const scratch = await mkdtemp(join(tmpdir(), 'minahasa-npm-view-'));
   try {
@@ -262,7 +303,8 @@ async function latest(cwd: string) {
         '--fetch-timeout=4000',
       ],
       cwd,
-      withNpmConfig({ npm_config_cache: scratch }),
+      withNpmConfig({ ...registry, npm_config_cache: scratch }),
+      deadline,
     );
     const value: unknown = JSON.parse(raw);
     const manifest = record(Array.isArray(value) && value.length === 1 ? value[0] : value);
@@ -271,7 +313,7 @@ async function latest(cwd: string) {
     if (!requirements || !version || manifest['dist-tags.latest'] !== version) {
       throw new Error('npm did not return a single valid release for the latest tag.');
     }
-    return { requirements, version };
+    return { requirements, version, registry };
   } finally {
     await rm(scratch, { recursive: true, force: true }).catch(() => undefined);
   }
@@ -311,14 +353,16 @@ type NpmLocation = Awaited<ReturnType<typeof npmRoot>>;
 async function install(
   location: NpmLocation,
   context: Context,
-  target: string,
+  release: 'latest' | { version: string; registry: Registry },
 ): Promise<GlobalCliResult> {
+  const target = release === 'latest' ? release : release.version;
+  const registry = release === 'latest' ? undefined : release.registry;
   const warnings: string[] = [];
   try {
     await runNpm(
       ['install', '-g', `${packageName}@${target}`],
       context.cwd,
-      withNpmConfig({ npm_config_prefix: location.prefix }),
+      withNpmConfig({ ...registry, npm_config_prefix: location.prefix }),
     );
   } catch (error) {
     if (error instanceof NpmInterruptedError) throw error;
@@ -352,7 +396,7 @@ async function install(
 async function update(
   location: NpmLocation,
   context: Context,
-  target: string,
+  release: Awaited<ReturnType<typeof latest>>,
 ): Promise<GlobalCliResult> {
   // Share the prefix lock with the CLI's own global updater.
   const path = join(location.root, '.minahasa-cli-update.lock');
@@ -385,11 +429,26 @@ async function update(
     ]);
   }
   try {
+    // The prompt can stay open while npm configuration changes.
+    const registry = await globalRegistry(context.cwd).catch((error: unknown) => {
+      if (error instanceof NpmInterruptedError) throw error;
+      return undefined;
+    });
     const current = await inspect(location, context);
-    if (!current.version || !semver.gt(target, current.version)) {
+    if (
+      !registry ||
+      registry.npm_config_registry !== release.registry.npm_config_registry ||
+      registry['npm_config_@minahasa.js:registry'] !==
+        release.registry['npm_config_@minahasa.js:registry']
+    ) {
+      return await result(current, context.cwd, [
+        'Global CLI update skipped. The npm registry changed or could not be verified. Check registry and offline settings before retrying.',
+      ]);
+    }
+    if (!current.version || !semver.gt(release.version, current.version)) {
       return await result(current, context.cwd);
     }
-    return await install(location, context, target);
+    return await install(location, context, release);
   } finally {
     await lock.close();
     await rm(path, { force: true });
@@ -451,7 +510,7 @@ export async function prepareGlobalCli(
     complete(accepted) {
       return (completion ??=
         accepted === true
-          ? update(location, context, release.version)
+          ? update(location, context, release)
           : inspect(location, context).then((current) => result(current, cwd)));
     },
   };
