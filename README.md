@@ -9,6 +9,8 @@ Create a Minahasa.js project with a working HTTP route and scripts for developme
 
 Public APIs may change between `0.x` releases.
 
+**Unreleased initializer candidate:** The candidate checks and, if needed, installs a global CLI before offering to install project dependencies. Its templates omit the local CLI. If the global CLI is not ready, it offers dependency installation without starting dev. The instructions below describe the released initializer. See the [global CLI migration preview](https://github.com/bintvn/minahasa/blob/main/docs/next/global-cli.md); `npm create minahasa@latest` uses the published package, which may not yet include this workflow.
+
 ## Quick Start
 
 With Node.js `>=24.15.0` and npm installed, run this command in the parent directory for your new project.
