@@ -1,6 +1,6 @@
 {
   "name": "create-minahasa",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "description": "Minahasa.js Project Initializer",
   "type": "module",
   "bin": {

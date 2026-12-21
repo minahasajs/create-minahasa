@@ -1,5 +1,5 @@
 {
-  "name": "minimal-esmjs-example",
+  "name": "minahasa-minimal-esmjs-template",
   "version": "0.0.0",
   "description": "",
   "scripts": {
@@ -12,6 +12,6 @@
   "author": "Bintan <hello@bintvn.com> (https://bintvn.com/)",
   "type": "module",
   "dependencies": {
-    "minahasa": "0.0.14"
+    "minahasa": "0.0.15"
   }
 }
